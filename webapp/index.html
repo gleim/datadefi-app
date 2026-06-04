@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DataDeFi CCXT — rapid start</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --accent: #6366f1; --ok: #22c55e; --err: #ef4444; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 1.5rem; line-height: 1.5; }
+    h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 1rem 0; }
+    label { font-size: 0.85rem; color: var(--muted); }
+    input, select, button { font: inherit; padding: 0.5rem 0.75rem; border-radius: 8px; border: 1px solid #334155; background: var(--card); color: var(--text); }
+    input[type="text"] { min-width: 280px; }
+    button { background: var(--accent); border: none; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #334155; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .card { background: var(--card); border-radius: 12px; padding: 1rem; }
+    .card h2 { font-size: 1rem; margin: 0 0 0.75rem; }
+    pre { background: #0b1220; padding: 0.75rem; border-radius: 8px; overflow: auto; font-size: 0.75rem; max-height: 220px; margin: 0; }
+    .status { padding: 0.75rem; border-radius: 8px; margin-top: 1rem; font-size: 0.9rem; }
+    .status.ok { background: rgba(34, 197, 94, 0.15); color: var(--ok); }
+    .status.err { background: rgba(239, 68, 68, 0.15); color: var(--err); }
+    a { color: #a5b4fc; }
+  </style>
+</head>
+<body>
+  <h1>DataDeFi CCXT rapid start</h1>
+  <p class="muted">Zero-install demo — pure fetch against <code>/api/ccxt/*</code>. Default: <strong>exchange.datadefi.ai</strong>.</p>
+
+  <div class="row">
+    <label>Base URL <input type="text" id="baseUrl" value="https://exchange.datadefi.ai/api/ccxt" /></label>
+    <label>Symbol <select id="symbol"></select></label>
+    <button type="button" id="btnLoad">Load markets</button>
+    <button type="button" id="btnRefresh" class="secondary">Refresh ticker + book</button>
+    <button type="button" id="btnValidate">Validate sink</button>
+  </div>
+
+  <div id="status" class="status" style="display:none"></div>
+
+  <div class="grid">
+    <div class="card"><h2>Ticker</h2><pre id="ticker">—</pre></div>
+    <div class="card"><h2>Order book (top 5)</h2><pre id="book">—</pre></div>
+    <div class="card"><h2>OHLCV (1d × 5)</h2><pre id="ohlcv">—</pre></div>
+    <div class="card"><h2>Markets (count)</h2><pre id="markets">Load markets to begin.</pre></div>
+  </div>
+
+  <p class="muted" style="margin-top:1.5rem">
+    Docs: <a href="../README.md">public/README.md</a> ·
+    <a href="https://exchange.datadefi.ai/docs" target="_blank" rel="noopener">exchange docs</a> ·
+    Paid genomics: <a href="https://x402.datadefi.ai" target="_blank" rel="noopener">x402.datadefi.ai</a>
+  </p>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let allowlist = [];
+
+    function base() {
+      return $("baseUrl").value.trim().replace(/\/$/, "");
+    }
+
+    function showStatus(msg, ok) {
+      const el = $("status");
+      el.style.display = "block";
+      el.className = "status " + (ok ? "ok" : "err");
+      el.textContent = msg;
+    }
+
+    async function api(path, params = {}) {
+      const url = new URL(base() + path);
+      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
+      const res = await fetch(url.toString(), { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(path + " HTTP " + res.status);
+      return res.json();
+    }
+
+    async function loadMarkets() {
+      const markets = await api("/markets");
+      allowlist = markets.map((m) => m.symbol).sort();
+      $("markets").textContent = allowlist.length + " symbols\n" + allowlist.slice(0, 12).join("\n") + (allowlist.length > 12 ? "\n…" : "");
+      const sel = $("symbol");
+      sel.innerHTML = "";
+      allowlist.forEach((s) => {
+        const o = document.createElement("option");
+        o.value = s;
+        o.textContent = s;
+        sel.appendChild(o);
+      });
+      if (allowlist.includes("CVAR/USD")) sel.value = "CVAR/USD";
+      showStatus("Markets loaded (" + allowlist.length + " symbols)", true);
+      await refreshQuotes();
+    }
+
+    async function refreshQuotes() {
+      const sym = $("symbol").value;
+      const [ticker, book, ohlcv] = await Promise.all([
+        api("/ticker", { symbol: sym }),
+        api("/orderbook", { symbol: sym, limit: 5 }),
+        api("/ohlcv", { symbol: sym, timeframe: "1d", limit: 5 }),
+      ]);
+      $("ticker").textContent = JSON.stringify(ticker, null, 2);
+      $("book").textContent = JSON.stringify({ bids: book.bids, asks: book.asks, info: book.info }, null, 2);
+      $("ohlcv").textContent = JSON.stringify(ohlcv, null, 2);
+    }
+
+    async function validate() {
+      const forbidden = ["BTC/USD", "ETH/USD"];
+      if (!allowlist.length) await loadMarkets();
+      const sym = $("symbol").value;
+      if (!allowlist.includes(sym)) throw new Error(sym + " not in market allowlist");
+      for (const bad of forbidden) {
+        if (allowlist.includes(bad)) throw new Error("Forbidden replica symbol in catalog: " + bad);
+      }
+      await api("/ticker", { symbol: sym });
+      await api("/orderbook", { symbol: sym, limit: 3 });
+      await api("/ohlcv", { symbol: sym, timeframe: "1d", limit: 3 });
+      showStatus("Validation passed for " + sym + " @ " + base(), true);
+    }
+
+    $("btnLoad").onclick = () => loadMarkets().catch((e) => showStatus(e.message, false));
+    $("btnRefresh").onclick = () => refreshQuotes().catch((e) => showStatus(e.message, false));
+    $("btnValidate").onclick = () => validate().catch((e) => showStatus(e.message, false));
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "datadefi-ccxt",
+  "version": "0.1.0",
+  "description": "Thin fetch wrapper for the DataDeFi CCXT-compatible public feed",
+  "type": "module",
+  "main": "datadefi_ccxt.js",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
